@@ -84,7 +84,7 @@ jobs:
             frontend/test-results/
           retention-days: 7
 
-  # Observe this independent check before adding it to branch rulesets.
+  # Required on develop; keep this check name and the default CRUD scope stable.
   e2e:
     name: e2e
     runs-on: ubuntu-24.04

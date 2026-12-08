@@ -46,6 +46,14 @@ Go APIへの通信は `src/lib/api.ts` の `apiRequest()` に集約していま�
 
 ## CIと同じ検証
 
+この節は `frontend` ジョブの再現手順です。GitHubでの実行条件・結果の確認は [ルートREADMEのCI](../README.md#ci) を参照してください。
+
+| 検証 | 接続先と環境変数 | DBの準備 |
+| --- | --- | --- |
+| 整形・lint・型検査・単体テスト・ビルド | 実設定の.env・API接続先は不要 | 不要 |
+| `npm run test:e2e`（モックE2E） | PlaywrightがモックAPIとNext.jsを起動し、Next.jsへ `SERVER_API_BASE_URL=http://127.0.0.1:18080` を渡す | 不要 |
+| 独立した `e2e` ジョブ（実API） | `DB_*`・`SERVER_API_BASE_URL`・`RECEIPT_UI_TEST_URL`・`RECEIPT_TEST_API_URL`・`RECEIPT_ACCEPTANCE_ISOLATED=1` が必要 | 専用MySQLの空DBにupマイグレーションを適用。下記手順を参照 |
+
 Node.js 24系を使い、frontendディレクトリで次の順に実行します。
 
 ```sh
@@ -53,6 +61,12 @@ cd frontend
 node --version
 npm --version
 npm ci
+# CIのVerify build environmentと同じ確認。失敗時は実設定を削除せず、一時コピーを使う
+test ! -e .env
+test ! -e .env.local
+test ! -e .env.production
+test ! -e .env.production.local
+test -z "${SERVER_API_BASE_URL:-}"
 npm run format:check
 npm run lint
 npm run typecheck
@@ -60,7 +74,7 @@ node --test tests/*.test.mjs
 npm run build
 node tests/check-build.mjs
 npx playwright install --with-deps chromium
-npm run test:e2e
+CI=true npm run test:e2e
 ```
 
 CIはnpmのダウンロードキャッシュだけを利用し、`node_modules`・`.next` は再利用しません。`npm ci` はlockfileとpackage.jsonが不整合なら失敗します。`npm test` スクリプトはありません。
@@ -97,7 +111,7 @@ LinuxでCIと同じ起動管理を再現するには、[ACCEPTANCE.md](../ACCEPT
 cd frontend
 npm ci
 npx playwright install --with-deps chromium
-npm run build
+env -u SERVER_API_BASE_URL npm run build
 cd ../backend
 go build -o /tmp/receipt-e2e-api ./cmd/api
 cd ..
