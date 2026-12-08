@@ -9,6 +9,8 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - CIのfrontendジョブはNode.js 24で `npm ci`、`npm run format:check`、`npm run lint`、`npm run typecheck`、`node --test tests/*.test.mjs`、`npm run build`、`node tests/check-build.mjs`、`npx playwright install --with-deps chromium`、`npm run test:e2e` を順に実行します。これらの検査にはGo API・MySQL・実設定の.envは不要です。
 - `npm run test:e2e` は本番ビルド後に実行します。Playwrightが専用モックAPI（127.0.0.1:18080）とNext.js（127.0.0.1:3100）を起動・待機・終了し、既存サーバーは再利用しません。共有データと障害状態があるため、8本のモック向けテストを1ワーカーで順番に実行し、失敗時は停止します。実Go API・MySQL向けの受け入れテストは含めないでください。
 - E2EのHTMLレポート・ログ・取得できた画像は `playwright-report/` と `test-results/` に出力し、CIでは7日間保存します。生成物はGit・ESLint・Prettierの対象外です。
+- CIと同じローカル確認では `frontend/README.md` の環境確認とコマンド順に従い、モックE2Eは `CI=true npm run test:e2e` で実行してください。実設定がある場合は削除せず、Git管理対象ファイルの一時コピーを使います。
+- CIの完了記録には対象コミット・イベント・実行URLと、モックE2E／実DB E2Eの実施範囲を残してください。過去の成功やartifactのアップロード成功を、変更後の成功・成果物の内容確認と混同しないでください。結果の確認手順とマージ制限はルートREADMEのCI節を参照してください。
 - 実Go API・専用MySQLを通す独立した `e2e` ジョブもあります。`receipt-acceptance.e2e.mjs` をNode.jsから順次実行する構成で、モック用の `npm run test:e2e` とは別です。画像は `artifactPath()` と `RECEIPT_E2E_OUTPUT_DIR` を使い、OS固有の一時ディレクトリを直書きしないでください。`playwright` と `@playwright/test` は同じ固定バージョンを保ちます。
 - コード・テスト・設定の整形は `npm run format`、整形漏れの検査は `npm run format:check` を使います。生成物・lockfile・実設定・Markdown・静的アセットは `.prettierignore` で除外します。
 - `npm run typecheck` は `next typegen && tsc --noEmit` です。クリーンな環境でもルート型を検査できるよう、型生成を省略しないでください。本番ビルド内の型検査も維持します。

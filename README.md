@@ -109,7 +109,15 @@ docker compose start mysql backend frontend
 
 ## CI
 
-[CIワークフロー](.github/workflows/ci.yml) のfrontendジョブは、依存インストール・Prettier整形検査・lint・独立した型検査（`next typegen && tsc --noEmit`）・単体テスト・本番ビルド（TypeScript検査を含む）・一覧ページの動的描画検査・ChromiumによるモックAPI向けE2Eを順に実行する設定です。backendジョブは専用MySQL 8.4を起動し、Goの整形検査・静的検査・単体／MySQL統合テスト・ビルドを実行する設定です。独立したe2eジョブでは、実Go API・専用MySQLを通すブラウザテストも実行します。既存frontend/backendのGitHub上の成功は下記の検証記録を参照してください。新しい実DB e2eジョブのGitHub上での確認は、次回push時に行ってください。
+[CIワークフロー](.github/workflows/ci.yml) は次の3ジョブを独立して実行します。2026-12-04に既存のpush・PR実行で全ジョブの成功を確認しました。対象コミットと実行URLは下記の完了記録を参照してください。
+
+| ジョブ | 検証内容 | API・DB | マージの必須チェック |
+| --- | --- | --- | --- |
+| `frontend` | 依存取得、Prettier、lint、型検査、単体テスト、本番ビルド、一覧の動的描画検査、ChromiumのモックE2E 8本 | モックAPIを自動起動。Go API・MySQLは不要 | develop／mainで必須 |
+| `backend` | 依存取得、Go整形検査、vet、単体／MySQL統合テスト、ビルド | 専用MySQL 8.4。Go APIプロセスは起動しない | develop／mainで必須 |
+| `e2e` | 空DBへのマイグレーション、API／フロントのビルド・起動、Chromiumで実DBのCRUD（項目1） | 実Go API・専用MySQL 8.4 | developで必須。mainはジョブ導入後に判断 |
+
+基本CIはfrontendの静的検査・単体テスト・ビルドとbackendのMySQL統合テストまでを指します。ブラウザ拡張としてfrontend内にモックE2E、別ジョブに実DB E2Eを追加しています。モックE2Eの成功だけでは、実Go API・DBを通る操作の成功は判断できません。自動デプロイは行いません。
 
 全ブランチへのpush（タグpushは対象外）と、`develop`・`main` 向けPRの作成・更新・再オープン時に実行します。`pull_request.branches` は変更元ブランチではなく、マージ先ブランチの条件です。
 
@@ -126,6 +134,36 @@ Actionは公式リリースの完全なコミットSHAで固定しています�
 検証記録（実装コミット `0cacb7ad`）: [pushの成功](https://github.com/yuto0503/receipt-manager-app/actions/runs/42716208448)、[PRの成功](https://github.com/yuto0503/receipt-manager-app/actions/runs/42716216868)。lint・単体テスト・ビルドの失敗は終了コードでジョブへ伝え、成功扱いにしません。
 
 frontendの検証は `.env`・Go API・MySQLなしで実行できます。画面を利用する際にはAPIの接続設定が必要です。[ローカルでの検証手順](frontend/README.md#ciと同じ検証)を参照してください。
+
+### Actions／PR Checksの見方
+
+1. リポジトリの [Actions → CI](https://github.com/yuto0503/receipt-manager-app/actions/workflows/ci.yml) で対象の実行を開き、ブランチ・コミット・イベント（push／pull_request／workflow_dispatch）を確認します。古いコミットの成功を最新変更の結果と取り違えないでください。
+2. `frontend`・`backend`・`e2e` を開き、失敗したステップのログを確認します。backendは `Unit and MySQL integration tests` の `TestReceiptMySQLIntegration` がPASSであり、SKIPではないことを確認します。e2eは `Real API and MySQL browser tests` の実行項目とPASSを確認します。
+3. 実行概要のArtifactsで `frontend-e2e-results`（HTMLレポート・ログ・取得済み画像）と `e2e-results`（実API・フロント・MySQL・項目別ログ・取得済み画像）を確認します。保存期間は7日です。実DB E2Eには自動HTMLレポート・traceはありません。テスト開始前の失敗やキャンセルでは成果物がない場合もあるため、まずステップログを確認します。
+4. 対象PRの **Checks** タブ、または **Conversation** 下部のチェック一覧から各チェックの詳細を開きます。同名ジョブがpush用・PR用に並ぶ場合は、リンク先のイベントも確認します。`success` は成功、`failure` は失敗、`pending`／`in_progress` は未完了です。`cancelled`／`skipped` はその検証の成功を意味しません。
+5. マージ可否はチェック結果に加え、GitHubのRulesetで判定されます。developは `frontend`・`backend`・`e2e`、mainは `frontend`・`backend` の成功と最新マージ先への追従が必要です。mainへの `e2e` 必須化はジョブ導入と成功確認後に行います。競合・マージ先の更新があれば解消後の新しい結果を確認します。
+
+GitHub CLIで確認する場合（`PR番号`・`実行ID` は対象の値に置き換えます）:
+
+```sh
+gh run list --workflow ci.yml --branch feature/ci --limit 10
+gh run view 実行ID
+gh run view 実行ID --log-failed
+gh pr checks PR番号
+gh pr checks PR番号 --required
+```
+
+全チェックと必須チェックは別々に確認してください。CIの実行条件はYAML、マージ制限はGitHubのRulesetで管理します。[developの設定記録](.github/rulesets/develop.json)・[mainの設定記録](.github/rulesets/main.json)を編集するだけではGitHubへ反映されません。
+
+### README・完了記録（2026-12-04）
+
+確認対象は `feature/ci` の `f357ee5a23b527d61e930a6fdd54ff63196a1e35`、実DB E2Eの実装は `f693ecc2` です。今回の文書更新は未コミットです。
+
+- 既存の [push実行](https://github.com/yuto0503/receipt-manager-app/actions/runs/45910989621)・[PR実行](https://github.com/yuto0503/receipt-manager-app/actions/runs/45910994347)の全3ジョブ成功を再確認しました。実行日は2026-11-27（日本時間）で、今回新しくCIを起動したものではありません。[PR #20](https://github.com/yuto0503/receipt-manager-app/pull/20)はマージ済みです。
+- PRログで単体34件・モックE2E 8本、`TestReceiptMySQLIntegration`、実DBの `PASS: acceptance 1 (real Go API / MySQL)` を確認しました。実DBジョブはpushで1分46秒、PRで1分32秒です。両artifactのアップロード成功をログとAPIで確認しました。保存期限は2026-12-04 08:28頃（日本時間）のため、閲覧時にダウンロードできるとは限りません。成果物の中身は今回再検査していません。
+- `gh run view <実行ID> --json headSha,event,conclusion,url,jobs`、`gh run view 45910994347 --log`、`gh pr checks 20 --required` とGitHubの読み取りAPIで照合しました。この確認時点のdevelop／mainの必須チェックはfrontend/backendでした。同日、下記の追加検証後にdevelopへe2eも追加しました。
+- READMEのコマンド・環境変数・参照先をCI定義、package.json／lockfile、go.mod、起動スクリプトと照合し、`git diff --check` を実施しました。文書のみの変更のため、アプリテスト・ビルド・新しいActions実行は行っていません。
+- ローカル文書 `local_docs/ci-tasks.md` 第8節の5項目を完了にし、確認コマンドと残作業を記録しました。同文書はGit管理対象外です。developへのE2E必須化は下記の追加作業で完了しました。通常実行の項目拡張とmainへの導入・必須化は後続作業です。
 
 ### frontendのformatter・typecheck導入検証（2026-11-24）
 
@@ -154,7 +192,7 @@ frontendの検証は `.env`・Go API・MySQLなしで実行できます。画面
 
 `.github/scripts/run-e2e.sh` がAPIとフロントの起動、各応答の60秒上限、各テストの180秒上限、成功・失敗・中断時の終了処理を担当します。作成したIDだけを削除する既存方針を維持します。API・フロント・MySQL・各テストのログと取得できた画像は `frontend/test-results/acceptance/` に保存し、`e2e-results` artifactとして成功・失敗時とも7日間保存します。ライブラリAPI方式なのでHTMLレポートやtraceを自動生成する設定ではありません。
 
-必須チェックは引き続き `frontend`・`backend` です。新しい `e2e` の失敗はActions上でfailureになりますが、当面マージの必須条件には追加しません。push後にUbuntu上での複数回の成功、成果物保存、実行時間と不安定な失敗の有無を確認してから追加を判断します。既存モックE2Eの成功を、新しい実DBジョブの成功と扱わないでください。[ローカル手順](frontend/README.md#実go-apimysqlのci検証)も参照してください。
+2026-12-04に、通常の項目1の成功を計6回確認し、developの必須チェックへ `e2e` を追加しました。mainはジョブ未導入のためfrontend/backendを維持しています。拡張項目を通常CIへ含める判断は別途行います。既存モックE2Eの成功を、実DBジョブの成功と扱わないでください。[ローカル手順](frontend/README.md#実go-apimysqlのci検証)も参照してください。
 
 導入検証（2026-11-27）:
 
@@ -162,9 +200,27 @@ frontendの検証は `.env`・Go API・MySQLなしで実行できます。画面
 - [x] 専用の空DBへのマイグレーション適用後、CRUDの項目1を確認し、拡張の1〜8・12も全件成功。日本語・日付入力・フォーカス・キーボード操作を検査し、320pxの画像も確認。
 - [x] 一時コンテナ内の意図的なassertion失敗で非0終了・失敗画像・ログ保存を確認。成功時・失敗時・API起動失敗時にサーバーポートが解放されることを確認。プローブ復元後のCRUDと既存モックE2E全8本も成功。DBが0件・対象プロセスが残っていないことを確認し、専用コンテナを停止。
 - [x] `actionlint` 1.7.12、`bash -n`、`git diff --check` が成功。
-- [ ] push後、新しい `e2e` のUbuntu amd64での実行と `e2e-results` artifact保存を確認し、複数回の結果から通常CIへの項目拡張・必須化を判断する。
+- [x] GitHubのUbuntu上で `e2e` の項目1成功と `e2e-results` のアップロードを確認（2026-12-04追記、push／PRのURLは上記完了記録）。
+- [x] 通常のCRUD（項目1）の複数回成功を確認し、developでe2eを必須化する（2026-12-04）。
+- [ ] 拡張項目の安定性を確認し、通常CIへの項目2〜8・12の追加を判断する。
 
 初回の拡張実行では項目6で編集画面の日付欄待ちが15秒タイムアウトしました。日付ケースのログと、別ブラウザcontextの失敗画面撮影を追加し、項目6単独・全項目の再実行は成功しましたが、初回失敗の原因は未特定です。このため通常CIは項目1から開始し、拡張実行の安定性は継続確認します。Linuxの画面幅検証は実機スマートフォンの検証ではありません。
+
+### developのE2E必須化（2026-12-04）
+
+通常のCRUD（項目1）は、導入後の5実行と今回の手動実行の計6回で成功しました。すべて `run_attempt: 1`、E2Eステップとartifactアップロードも成功です。所要時間は1分32秒〜2分33秒で、20分のジョブ上限内です。この範囲をdevelopの必須チェックとして採用しました。拡張項目や長期的な無障害を保証する判定ではありません。
+
+| 対象コミット | イベント・実行記録 | e2e所要時間 |
+| --- | --- | --- |
+| `f693ecc2` | [push](https://github.com/yuto0503/receipt-manager-app/actions/runs/45910276330)／[PR](https://github.com/yuto0503/receipt-manager-app/actions/runs/45910466772) | 2分33秒／2分15秒 |
+| `f357ee5a` | [push](https://github.com/yuto0503/receipt-manager-app/actions/runs/45910989621)／[PR](https://github.com/yuto0503/receipt-manager-app/actions/runs/45910994347) | 1分46秒／1分32秒 |
+| `f59ebb87`（develop） | [push](https://github.com/yuto0503/receipt-manager-app/actions/runs/45911220849)／[今回の手動実行](https://github.com/yuto0503/receipt-manager-app/actions/runs/47222507819) | 2分13秒／2分11秒 |
+
+`gh workflow run ci.yml --ref develop -f extended_e2e=false` で起動した今回のCIは全3ジョブ成功。単体34件、モックE2E 8本、MySQL統合テストPASS、実DB CRUDのPASSをログで確認しました。`e2e-results` を取得し、`api.log`・`frontend.log`・`mysql.log`・`step-1.log` とCRUDのPASSを確認しています。
+
+[develop Ruleset](https://github.com/yuto0503/receipt-manager-app/rules/27504634) をGitHubから取得し、GitHub Actions（App ID `15368`）の `e2e` を追加してPUTしました。[更新APIの仕様](https://docs.github.com/en/rest/repos/rules#update-a-repository-ruleset)に従い、他のルール・バイパス設定は取得時の値を保持しています。再取得した設定と [ローカル記録](.github/rulesets/develop.json) の一致、developへの適用、管理者バイパスなしを確認しました。`gh pr checks 20 --required` にもe2eが追加され、成功が表示されます。PR #20はマージ済みのため、今回新たな失敗PRでマージ拒否を再現したものではありません。
+
+mainのCI定義にはまだe2eがないため、mainのRulesetは変更していません。mainへのCI更新とmain向けPRでの成功確認後に、e2eを必須化する予定です。通常CIへの拡張項目追加も後続作業です。今回のローカル変更は文書・設定記録・ワークフローのコメントのみで、未ステージ・未コミットです。JSONの照合、YAML読み込み、`git diff --check` は成功。`actionlint` は環境にないため未実施です。
 
 ### backendの検証
 
@@ -221,7 +277,7 @@ GitHubの [develop - required CI](https://github.com/yuto0503/receipt-manager-ap
 | 設定 | 内容 |
 | --- | --- |
 | 対象 | `refs/heads/develop` |
-| 必須チェック | `frontend` と `backend`。実行元はGitHub Actions（App ID `15368`）に限定 |
+| 必須チェック | `frontend`・`backend`・`e2e`（e2eは2026-12-04追加）。実行元はGitHub Actions（App ID `15368`）に限定 |
 | 最新変更への追従 | 必須。developが進んだ場合は作業ブランチに取り込み、CIを再実行する |
 | PR | 必須。承認レビューは0件（自分のPRを自分で承認できないため） |
 | バイパス | なし。管理者も適用対象。設定自体を編集する管理権限は別 |
